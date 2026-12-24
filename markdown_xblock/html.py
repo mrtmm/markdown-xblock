@@ -6,6 +6,8 @@ from pathlib import Path
 
 import markdown2
 from django.conf import settings as django_settings
+from lxml import etree
+from opaque_keys.edx.locator import LibraryUsageLocatorV2
 from xblock.core import XBlock
 from xblock.fields import List, Scope, String
 from web_fragments.fragment import Fragment
@@ -82,8 +84,8 @@ class MarkdownXBlock(StudioEditableXBlockMixin, XBlockWithSettingsMixin, XBlock)
         frag.add_css_url(self.runtime.local_resource_url(self, 'public/plugins/codesample/css/prism.css'))
         frag.add_javascript_url(self.runtime.local_resource_url(self, 'public/plugins/codesample/js/prism.js'))
 
-        frag.add_css_url(self.runtime.local_resource_url(self, 'static/css/pygments.css'))
-        frag.add_css_url(self.runtime.local_resource_url(self, 'static/css/html.css'))
+        frag.add_css_url(self.runtime.local_resource_url(self, 'public/css/pygments.css'))
+        frag.add_css_url(self.runtime.local_resource_url(self, 'public/css/html.css'))
 
         return frag
 
@@ -104,12 +106,7 @@ class MarkdownXBlock(StudioEditableXBlockMixin, XBlockWithSettingsMixin, XBlock)
         self.add_stylesheets(frag)
         self.add_scripts(frag)
 
-        js_data = {
-            'editor': self.editor,
-            'skin_url': self.runtime.local_resource_url(self, 'public/skin'),
-            'external_plugins': self.get_editor_plugins()
-        }
-        frag.initialize_js('MarkdownXBlock', js_data)
+        frag.initialize_js('MarkdownXBlock', {'editor': self.editor})
 
         return frag
 
@@ -160,42 +157,21 @@ class MarkdownXBlock(StudioEditableXBlockMixin, XBlockWithSettingsMixin, XBlock)
         A helper method to add all necessary styles to the fragment.
         :param frag: The fragment that will hold the scripts.
         """
-        frag.add_css_url(self.runtime.local_resource_url(self, 'static/css/html.css'))
-
-        frag.add_css_url(self.runtime.local_resource_url(
-            self, 'public/plugins/codemirror/codemirror-4.8/lib/codemirror.css'))
+        # Inlined rather than linked: the Studio editor must not depend on resource URLs resolving inside the
+        # iframe used by the Libraries v2 authoring MFE; without these styles CodeMirror has no colors or height.
+        frag.add_css(xblock_loader.load_unicode('public/plugins/codemirror/codemirror-4.8/lib/codemirror.css'))
+        frag.add_css(xblock_loader.load_unicode('public/css/studio.css'))
 
     def add_scripts(self, frag):
         """
         A helper method to add all necessary scripts to the fragment.
         :param frag: The fragment that will hold the scripts.
         """
-        frag.add_javascript_url(self.runtime.local_resource_url(self, 'static/js/tinymce/tinymce.min.js'))
-        frag.add_javascript_url(self.runtime.local_resource_url(self, 'static/js/tinymce/themes/modern/theme.min.js'))
-        frag.add_javascript_url(self.runtime.local_resource_url(self, 'static/js/html.js'))
-        frag.add_javascript(loader.load_unicode('public/studio_edit.js'))
-
         code_mirror_dir = 'public/plugins/codemirror/codemirror-4.8/'
 
         frag.add_javascript_url(self.runtime.local_resource_url(self, code_mirror_dir + 'lib/codemirror.js'))
         frag.add_javascript_url(self.runtime.local_resource_url(self, code_mirror_dir + 'mode/markdown/markdown.js'))
-
-    def get_editor_plugins(self):
-        """
-        This method will generate a list of external plugins urls to be used in TinyMCE editor.
-        These plugins should live in `public` directory for us to generate URLs for.
-
-        const PLUGINS_DIR = "/resource/html5/public/plugins/";
-        const EXTERNAL_PLUGINS = PLUGINS.map(function(p) { return PLUGINS_DIR + p + "/plugin.min.js" });
-
-        :return: A list of URLs
-        """
-        plugin_path = 'public/plugins/{plugin}/plugin.min.js'
-        plugins = ['codesample', 'image', 'link', 'lists', 'textcolor', 'codemirror']
-
-        return {
-            plugin: self.runtime.local_resource_url(self, plugin_path.format(plugin=plugin)) for plugin in plugins
-        }
+        frag.add_javascript_url(self.runtime.local_resource_url(self, 'public/js/markdown_studio.js'))
 
     def substitute_keywords(self, html):
         """
@@ -281,23 +257,30 @@ class MarkdownXBlock(StudioEditableXBlockMixin, XBlockWithSettingsMixin, XBlock)
         Use `node` to construct a new block.
         """
         block = runtime.construct_xblock_from_class(cls, keys)
-        id_generator = runtime.id_generator
 
-        # Read markdown content from file and add to editor.
-        url_name = node.get('url_name', node.get('slug'))
-        location = id_generator.create_definition(node.tag, url_name)
+        if block.in_library:
+            # Library context
+            block.data = node.text or ''
 
-        filename = node.get('filename')
-        pointer_path = "{category}/{url_path}".format(
-            category='markdown',
-            url_path=location.block_id.replace(':', '/')
-        )
-        base = str(Path(pointer_path).parent)
-        filepath = u"{base}/{name}.md".format(base=base, name=filename)
+        else:
+            # Course context, read from file
+            id_generator = runtime.id_generator
 
-        with runtime.resources_fs.open(filepath, encoding='utf-8') as infile:
-            markdown = infile.read()
-            block.data = markdown
+            # Read markdown content from file and add to editor.
+            url_name = node.get('url_name', node.get('slug'))
+            location = id_generator.create_definition(node.tag, url_name)
+
+            filename = node.get('filename')
+            pointer_path = "{category}/{url_path}".format(
+                category='markdown',
+                url_path=location.block_id.replace(':', '/')
+            )
+            base = str(Path(pointer_path).parent)
+            filepath = u"{base}/{name}.md".format(base=base, name=filename)
+
+            with runtime.resources_fs.open(filepath, encoding='utf-8') as infile:
+                markdown = infile.read()
+                block.data = markdown
 
         # Attributes become fields.
         for name, value in list(node.items()):  # lxml has no iteritems
@@ -305,31 +288,43 @@ class MarkdownXBlock(StudioEditableXBlockMixin, XBlockWithSettingsMixin, XBlock)
 
         return block
 
+    @property
+    def in_library(self):
+        # Check if we are in the library context
+        return isinstance(self.scope_ids.usage_id, LibraryUsageLocatorV2)
+
     def add_xml_to_node(self, node):
         """
         For exporting, set data on etree.Element `node`.
         """
 
-        # Write markdown data to file
-        pathname = self.url_name.replace(':', '/')
-        filepath = u'{category}/{pathname}.md'.format(
-            category=self.category,
-            pathname=pathname
-        )
+        if self.in_library:
+            root = node
+            root.tag = self.category
 
-        self.runtime.export_fs.makedirs(
-            os.path.dirname(filepath),
-            recreate=True)
+            # Add markdown content directly in the node
+            root.text = etree.CDATA(self.data)
+        else:
+            # Write markdown data to file
+            pathname = self.url_name.replace(':', '/')
+            filepath = u'{category}/{pathname}.md'.format(
+                category=self.category,
+                pathname=pathname
+            )
 
-        with self.runtime.export_fs.open(filepath, 'wb') as filestream:
-            markdown_data = self.data.encode('utf-8')
-            filestream.write(markdown_data)
+            self.runtime.export_fs.makedirs(
+                os.path.dirname(filepath),
+                recreate=True)
 
-        # Write out the markdown file name
-        filename = Path(pathname).name
+            with self.runtime.export_fs.open(filepath, 'wb') as filestream:
+                markdown_data = self.data.encode('utf-8')
+                filestream.write(markdown_data)
 
-        node.tag = self.category
-        node.set("filename", filename)
+            # Write out the markdown file name
+            filename = Path(pathname).name
+            node.tag = self.category
+            node.set("filename", filename)
+
         node.set('xblock-family', self.entry_point)
         node.set('display_name', self.display_name)
         node.set('classes', str(self.classes))

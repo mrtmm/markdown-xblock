@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add Libraries v2 support: markdown content is stored inline in the OLX when the block lives in a v2 library.
+- Rewrite the Studio editor in vanilla JavaScript, scoped to the block element, so that it works in the Libraries v2
+  authoring MFE iframe as well as in legacy Studio; it no longer depends on jQuery.
+- Serve all web resources from `public/` and stop shipping the unused TinyMCE editor.
+- Fix course export raising `TypeError` when computing the markdown file name.
 - Add agentic coding guidelines.
 - Remove extraneous dependencies.
 - Create this changelog (to replace the earlier `reno`-based change tracking approach).

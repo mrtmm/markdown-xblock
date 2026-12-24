@@ -1,0 +1,35 @@
+/* Layout of the Studio editor. The host (legacy Studio or the Libraries v2 MFE iframe) sizes itself to our content. */
+.markdown-xblock-editor {
+    width: 100%;
+    box-sizing: border-box;
+}
+.markdown-xblock-editor .tab {
+    margin-bottom: 10px;
+}
+.markdown-xblock-editor .tablinks {
+    padding: 6px 14px;
+    cursor: pointer;
+}
+.markdown-xblock-editor .tablinks.active {
+    font-weight: bold;
+    border-bottom: 2px solid #0075b4;
+}
+.markdown-xblock-editor textarea.markdown-textarea {
+    width: 100%;
+    min-height: 480px;
+    box-sizing: border-box;
+    font-family: monospace;
+}
+.markdown-xblock-editor .CodeMirror {
+    height: auto;
+    min-height: 480px;
+    border: 1px solid #c8c8c8;
+    font-size: 14px;
+    line-height: 1.4;
+}
+.markdown-xblock-editor .CodeMirror-scroll {
+    min-height: 480px;
+}
+.markdown-xblock-editor .xblock-actions {
+    margin-top: 10px;
+}

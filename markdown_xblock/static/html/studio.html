@@ -1,13 +1,13 @@
-<div class="wrapper-comp-editor editor-with-buttons" id="editor-tab" data-editor="{self.editor}">
-  <div class="tab">
-    <button class="tablinks" aria-selected="true" onclick="openTab(event, 'editor')" id="default-tab" >Editor</button>
-    <button class="tablinks" aria-selected="false" onclick="openTab(event, 'settings')">Settings</button>
+<div class="wrapper-comp-editor editor-with-buttons markdown-xblock-editor">
+  <div class="tab" role="tablist">
+    <button type="button" class="tablinks active" role="tab" aria-selected="true" data-tab="editor">Editor</button>
+    <button type="button" class="tablinks" role="tab" aria-selected="false" data-tab="settings">Settings</button>
   </div>
 
-  <div id="editor" class="tabcontent">
+  <div class="tabcontent" data-tab-content="editor">
     <div class="markdown-editor editor">
       <div class="row">
-        <textarea id="markdown-textarea">{{ self.data }}</textarea>
+        <textarea class="markdown-textarea">{{ self.data }}</textarea>
       </div>
     </div>
     <div class="xblock-actions">
@@ -23,7 +23,7 @@
     </div>
   </div>
 
-  <div id="settings" class="tabcontent">
+  <div class="tabcontent" data-tab-content="settings" style="display: none;">
     {{ settings_page | safe }}
   </div>
 </div>

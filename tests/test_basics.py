@@ -278,3 +278,62 @@ class TestMarkdownXBlock(unittest.TestCase):
         block.system = Mock(course_id=course_locator_mock)
         fragment = block.student_view()
         self.assertIn('<div class="markdown_xblock"><p>test_course</p>\n</div>\n', fragment.content)
+
+
+class TestMarkdownXBlockLibrariesV2(unittest.TestCase):
+    """
+    Tests for Libraries v2 support and the Studio editor fragment.
+    """
+    def setUp(self):
+        from opaque_keys.edx.locator import LibraryLocatorV2, LibraryUsageLocatorV2
+        self.runtime = WorkbenchRuntime()
+        lib_key = LibraryLocatorV2.from_string('lib:Org:slug')
+        self.library_usage = LibraryUsageLocatorV2(lib_key, 'markdown', 'abc')
+        def_id = self.runtime.id_generator.create_definition('markdown')
+        self.course_usage = self.runtime.id_generator.create_usage(def_id)
+        self.def_id = def_id
+
+    def _block(self, usage_id, data=''):
+        scope_ids = ScopeIds('user', 'markdown', self.def_id, usage_id)
+        return markdown_xblock.MarkdownXBlock(self.runtime, DictFieldData({'data': data}), scope_ids=scope_ids)
+
+    def test_in_library(self):
+        self.assertTrue(self._block(self.library_usage).in_library)
+        self.assertFalse(self._block(self.course_usage).in_library)
+
+    def test_library_export_inlines_markdown(self):
+        from lxml import etree
+        block = self._block(self.library_usage, '# Title\n<b>')
+        node = etree.Element('placeholder')
+        with patch.object(markdown_xblock.MarkdownXBlock, 'category', 'markdown', create=True):
+            block.add_xml_to_node(node)
+        self.assertEqual(node.tag, 'markdown')
+        self.assertEqual(node.text, '# Title\n<b>')
+        self.assertNotIn('filename', node.attrib)
+        self.assertIn(b'<![CDATA[# Title\n<b>]]>', etree.tostring(node))
+
+    def test_library_import_reads_inline_markdown(self):
+        from lxml import etree
+        node = etree.fromstring('<markdown display_name="Hello"><![CDATA[# Title]]></markdown>')
+        scope_ids = ScopeIds('user', 'markdown', self.def_id, self.library_usage)
+        runtime = Mock()
+        runtime.construct_xblock_from_class.side_effect = lambda cls, keys: cls(
+            self.runtime, DictFieldData({}), scope_ids=scope_ids)
+        block = markdown_xblock.MarkdownXBlock.parse_xml(node, runtime, scope_ids)
+        self.assertEqual(block.data, '# Title')
+        self.assertEqual(block.display_name, 'Hello')
+
+    def test_studio_view_resources(self):
+        """
+        The editor must only reference `public/` resources, and no longer load TinyMCE.
+        """
+        block = self._block(self.course_usage, '# Title')
+        fragment = block.studio_view()
+        urls = [resource.data for resource in fragment.resources]
+        self.assertTrue(any(url.endswith('public/js/markdown_studio.js') for url in urls))
+        for url in urls:
+            self.assertNotIn('/static/', url)
+            self.assertNotIn('tinymce', url)
+        self.assertIn('.CodeMirror', fragment.resources[0].data + ''.join(r.data for r in fragment.resources))
+        self.assertEqual(fragment.js_init_fn, 'MarkdownXBlock')
+        self.assertIn('# Title', fragment.content)
